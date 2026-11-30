@@ -6,7 +6,6 @@ import android.content.SharedPreferences;
 import android.os.Environment;
 import android.os.StrictMode;
 import android.preference.PreferenceManager;
-import android.system.StructStat;
 import android.util.Log;
 
 import com.android.internal.util.XmlUtils;
@@ -21,32 +20,77 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * This class is basically the same as SharedPreferencesImpl from AOSP, but
  * read-only and without listeners support. Instead, it is made to be
  * compatible with all ROMs.
- * @deprecated This class cannot work in Android 9+,
- * please use other api (e.g. ContentProvider) to share module configurations.
+ *
+ * <p>Dreamland: the framework can install a {@link PrefsLocator} that points module preferences to a
+ * directory every hooked process can read (the "New XSharedPreferences" model also used by LSPosed).
+ * When no locator is installed, or it has nothing for a package, the classic
+ * {@code /data/data/<package>/shared_prefs/<name>.xml} path is used, exactly as before.
  */
-@Deprecated
 public final class XSharedPreferences implements SharedPreferences {
 	private static final String TAG = "XSharedPreferences";
+	private static final Pattern LEGACY_PREFS_PATH = Pattern.compile(
+			"^/data/(?:data|user/\\d+|user_de/\\d+)/([^/]+)/shared_prefs/([^/]+)\\.xml$");
+	private static Loader sLoader = Loader.SYNC;
+	private static volatile PrefsLocator sPrefsLocator;
 	private final File mFile;
-//	private final String mFilename;
 	private Map<String, Object> mMap;
 	private boolean mLoaded = false;
 	private long mLastModified;
 	private long mFileSize;
+
+	public interface Loader {
+		Loader SYNC = (pref, action) -> {
+			StrictMode.ThreadPolicy policy = StrictMode.allowThreadDiskReads();
+			try {
+				action.run();
+			} finally {
+				StrictMode.setThreadPolicy(policy);
+			}
+		};
+		Loader ASYNC = (pref, action) -> new Thread("XSharedPreferences-load") {
+			@Override public void run() {
+				synchronized (pref) {
+					action.run();
+				}
+			}
+		}.start();
+		void run(XSharedPreferences pref, Runnable action);
+	}
+
+	/**
+	 * Dreamland: resolves where the preferences of a module really live.
+	 */
+	public interface PrefsLocator {
+		/**
+		 * @param packageName The package that owns the preferences.
+		 * @param prefFileName The file name without ".xml".
+		 * @return The file to read, or {@code null} to use the classic data directory path.
+		 */
+		File locate(String packageName, String prefFileName);
+	}
+
+	public static void setLoader(Loader loader) {
+		sLoader = loader;
+	}
+
+	/** Dreamland internal. Not part of the Xposed API, modules must not call this. */
+	public static void setPrefsLocator(PrefsLocator locator) {
+		sPrefsLocator = locator;
+	}
 
 	/**
 	 * Read settings from the specified file.
 	 * @param prefFile The file to read the preferences from.
 	 */
 	public XSharedPreferences(File prefFile) {
-		mFile = prefFile;
-//		mFilename = mFile.getAbsolutePath();
-		startLoadFromDisk();
+		this(remapLegacyFile(prefFile), 0);
 	}
 
 	/**
@@ -65,9 +109,38 @@ public final class XSharedPreferences implements SharedPreferences {
 	 * @param prefFileName The file name without ".xml".
 	 */
 	public XSharedPreferences(String packageName, String prefFileName) {
-		mFile = new File(Environment.getDataDirectory(), "data/" + packageName + "/shared_prefs/" + prefFileName + ".xml");
-//		mFilename = mFile.getAbsolutePath();
+		this(locate(packageName, prefFileName), 0);
+	}
+
+	private XSharedPreferences(File resolvedFile, int unused) {
+		mFile = resolvedFile;
 		startLoadFromDisk();
+	}
+
+	private static File legacyFile(String packageName, String prefFileName) {
+		return new File(Environment.getDataDirectory(), "data/" + packageName + "/shared_prefs/" + prefFileName + ".xml");
+	}
+
+	private static File locate(String packageName, String prefFileName) {
+		PrefsLocator locator = sPrefsLocator;
+		if (locator != null) {
+			try {
+				File located = locator.locate(packageName, prefFileName);
+				if (located != null) return located;
+			} catch (Throwable e) {
+				Log.w(TAG, "PrefsLocator failed for " + packageName + "/" + prefFileName, e);
+			}
+		}
+		return legacyFile(packageName, prefFileName);
+	}
+
+	// Modules that build the legacy path themselves get the same redirection.
+	private static File remapLegacyFile(File prefFile) {
+		if (prefFile == null || sPrefsLocator == null) return prefFile;
+		Matcher m = LEGACY_PREFS_PATH.matcher(prefFile.getPath());
+		if (!m.matches()) return prefFile;
+		File located = locate(m.group(1), m.group(2));
+		return located != null ? located : prefFile;
 	}
 
 	/**
@@ -83,10 +156,6 @@ public final class XSharedPreferences implements SharedPreferences {
 	 */
 	@SuppressLint("SetWorldReadable")
 	public boolean makeWorldReadable() {
-		// Pine changed: Remove SELinuxHelper
-		/*if (!SELinuxHelper.getAppDataFileService().hasDirectFileAccess())
-			return false; // It doesn't make much sense to make the file readable if we wouldn't be able to access it anyway.*/
-
 		if (!mFile.exists()) // Just in case - the file should never be created if it doesn't exist.
 			return false;
 
@@ -106,14 +175,7 @@ public final class XSharedPreferences implements SharedPreferences {
 		synchronized (this) {
 			mLoaded = false;
 		}
-		new Thread("XSharedPreferences-load") {
-			@Override
-			public void run() {
-				synchronized (XSharedPreferences.this) {
-					loadFromDiskLocked();
-				}
-			}
-		}.start();
+		sLoader.run(this, this::loadFromDiskLocked);
 	}
 
 	@SuppressWarnings({ "rawtypes", "unchecked" })
@@ -122,32 +184,27 @@ public final class XSharedPreferences implements SharedPreferences {
 			return;
 		}
 
-		// Pine changed: Don't use SELinuxHelper.getAppDataFileService()
 		Map map = null;
-//		FileResult result = null;
-//		StructStat stat = null;
+		boolean keepCurrent = false;
 		BufferedInputStream in = null;
+		// Both are 0 if the file is missing or cannot be stat()ed.
 		long lastModified = mFile.lastModified();
+		long fileSize = mFile.length();
 		try {
-			/*result = SELinuxHelper.getAppDataFileService().getFileInputStream(mFilename, mFileSize, mLastModified);
-			if (result.stream != null) {
-				map = XmlUtils.readMapXml(result.stream);
-				result.stream.close();
-			} else {
+			if (mMap != null && lastModified == mLastModified && fileSize == mFileSize) {
 				// The file is unchanged, keep the current values
 				map = mMap;
-			}*/
-			if (lastModified != mLastModified) {
+			} else {
 				in = new BufferedInputStream(new FileInputStream(mFile), 4 * 1024);
 				map = XmlUtils.readMapXml(in);
-			} else {
-				// The file is unchanged, keep the current values
-				map = mMap;
 			}
 		} catch (FileNotFoundException ignored) {
-			// SharedPreferencesImpl has a canRead() check, so it doesn't log anything in case the file doesn't exist
+			// Missing or unreadable. SharedPreferencesImpl has a canRead() check, so it doesn't log anything here
 		} catch (XmlPullParserException | IOException e) {
+			// Most likely we raced with the module UI writing the file. Keep the old values and try again
+			// on the next reload() instead of silently resetting everything to defaults.
 			Log.w(TAG, "getSharedPreferences", e);
+			keepCurrent = mMap != null;
 		} finally {
 			if (in != null) {
 				try {
@@ -161,11 +218,16 @@ public final class XSharedPreferences implements SharedPreferences {
 		if (map != null) {
 			mMap = map;
 			mLastModified = lastModified;
-			mFileSize = mFile.length();
-		} else {
+			mFileSize = fileSize;
+		} else if (!keepCurrent) {
 			mMap = new HashMap<>();
+			// Remember the state we saw, so hasFileChanged() doesn't report a missing file as changed forever
+			mLastModified = lastModified;
+			mFileSize = fileSize;
 		}
-		notifyAll();
+		if (Thread.holdsLock(this)) {
+			notifyAll();
+		}
 	}
 
 	/**
@@ -186,21 +248,13 @@ public final class XSharedPreferences implements SharedPreferences {
 	public synchronized boolean hasFileChanged() {
 		final StrictMode.ThreadPolicy oldPolicy = StrictMode.allowThreadDiskReads();
 		try {
-			if (!mFile.exists()) return true; // If the file not exist, return true.
+			// Dreamland: a missing file used to always count as "changed", so modules calling reload()
+			// in hot paths (e.g. XInternalSD in every storage hook) re-read it on every call, and with
+			// pine-xposed 0.1.0 started a new thread each time.
 			return mFile.lastModified() != mLastModified || mFile.length() != mFileSize;
 		} finally {
 			StrictMode.setThreadPolicy(oldPolicy);
 		}
-		/*try {
-			FileResult result = SELinuxHelper.getAppDataFileService().statFile(mFilename);
-			return mLastModified != result.mtime || mFileSize != result.size;
-		} catch (FileNotFoundException ignored) {
-			// SharedPreferencesImpl doesn't log anything in case the file doesn't exist
-			return true;
-		} catch (IOException e) {
-			Log.w(TAG, "hasFileChanged", e);
-			return true;
-		}*/
 	}
 
 	private void awaitLoadedLocked() {
