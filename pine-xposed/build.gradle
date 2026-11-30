@@ -31,4 +31,7 @@ android {
 
 dependencies {
     compileOnly 'top.canyie.pine:core:0.2.9'
+    // XmlUtils is a hidden framework class: compile against the stub, never package it.
+    // A packaged copy is what R8 "optimized" into a missing method in release builds.
+    compileOnly project(':hiddenapi-stubs')
 }
