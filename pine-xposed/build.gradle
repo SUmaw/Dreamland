@@ -1,0 +1,34 @@
+// Vendored copy of canyie/pine "xposed" module (published as top.canyie.pine:xposed:0.1.0,
+// source taken from canyie/pine@c25261e), so Dreamland can ship its own XSharedPreferences.
+apply plugin: 'com.android.library'
+
+android {
+    compileSdk rootProject.ext.compileSdk
+    namespace "top.canyie.pine.xposed"
+
+    defaultConfig {
+        minSdkVersion rootProject.ext.minSdkVersion
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += ['src/main/apacheCommonsLang']
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    compileOnly 'top.canyie.pine:core:0.2.9'
+}

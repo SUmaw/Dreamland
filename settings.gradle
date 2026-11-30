@@ -1,2 +1,2 @@
-include ':app', ':hiddenapi-stubs'
+include ':app', ':hiddenapi-stubs', ':pine-xposed'
 rootProject.name='Dreamland'
