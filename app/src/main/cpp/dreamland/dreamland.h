@@ -52,6 +52,10 @@ namespace dreamland {
 
         static bool OnSystemServerStart(JNIEnv* env);
 
+        // New XSharedPreferences: called before an app process is specialized, still as root.
+        // Implemented in module_prefs.cpp
+        static void PrepareModulePrefsDir(JNIEnv* env, int uid, jstring app_data_dir);
+
         JavaVM* GetJavaVM() {
             return java_vm;
         }

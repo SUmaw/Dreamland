@@ -27,7 +27,7 @@ Dreamland is a Xposed framework implementation, you can use it to use Xposed mod
 
 ## Known issues
 - Thanox not working. Do NOT use Thanox otherwise your device will go into bootloop.
-- [New XSharedPreferences](https://github.com/LSPosed/LSPosed/wiki/New-XSharedPreferences) is not implemented in Dreamland, some modules that requires this feature will not work. We are planing a new API named "XRemotePreferences", please go to [this page](https://github.com/libxposed/XposedService/issues/1) to learn more and talk to us.
+- [New XSharedPreferences](https://github.com/LSPosed/LSPosed/wiki/New-XSharedPreferences) is supported (this branch): every enabled module's preferences are kept in a shared, randomly named dir under `/data/misc` and `XSharedPreferences` reads them from there, so modules work unchanged on Android 5.0 - 14, including ones that use `MODE_WORLD_READABLE` with targetSdk 24+. Existing settings are copied over the first time the module's process starts. After enabling a module, force-stop it once. Create `/data/misc/dreamland/legacy_xsharedprefs` and reboot to go back to the old behaviour.
 
 ## Discussion
 - [QQ Group: 949888394](https://shang.qq.com/wpa/qunwpa?idkey=25549719b948d2aaeb9e579955e39d71768111844b370fcb824d43b9b20e1c04)

@@ -7,19 +7,27 @@ import android.os.IBinder;
 import android.os.Process;
 import android.os.RemoteException;
 import android.os.UserHandleHidden;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.util.Log;
 import android.util.LruCache;
 
 import top.canyie.dreamland.core.AppManager;
 import top.canyie.dreamland.core.Dreamland;
 import top.canyie.dreamland.core.ModuleManager;
+import top.canyie.dreamland.core.ModulePrefs;
 import top.canyie.dreamland.utils.AppConstants;
 import top.canyie.dreamland.utils.BuildUtils;
 import top.canyie.dreamland.utils.DLog;
+import top.canyie.dreamland.utils.IOUtils;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import static android.os.Process.ROOT_UID;
@@ -38,12 +46,18 @@ public final class DreamlandManagerService extends IDreamlandManager.Stub {
     /** Skip other packages in system server */
     private static final String SKIP_SYSTEM_SERVER = "skip_system_server";
 
+    /** Path of the shared module preferences dir, written by post-fs-data.sh */
+    private static final String PREFS_ROOT_FILENAME = "prefs_root";
+    /** If this file exists, module preferences are not redirected (old XSharedPreferences behaviour) */
+    private static final String LEGACY_XSP_FILENAME = "legacy_xsharedprefs";
+
     private static DreamlandManagerService instance;
 
     private boolean mSafeModeEnabled;
     private boolean mGlobalModeEnabled;
     private boolean mResourcesHookEnabled;
     private boolean mSkipSystemServer;
+    private volatile String mPrefsRoot;
 
     private IPackageManager pm;
     private final AppManager mAppManager;
@@ -83,6 +97,8 @@ public final class DreamlandManagerService extends IDreamlandManager.Stub {
         mGlobalModeEnabled = enabled(GLOBAL_MODE_FILENAME);
         mResourcesHookEnabled = enabled(ENABLE_RESOURCES_FILENAME);
         mSkipSystemServer = enabled(SKIP_SYSTEM_SERVER);
+        loadPrefsRoot();
+        ensureModulePrefsDirs(mModuleManager.getAllEnabled());
     }
 
     public static DreamlandManagerService start() {
@@ -144,8 +160,12 @@ public final class DreamlandManagerService extends IDreamlandManager.Stub {
         if (mSafeModeEnabled) return false;
         if (mGlobalModeEnabled) return true;
         if (packages == null) return false;
+        boolean prefsRedirect = mPrefsRoot != null;
         for (String app : packages) {
             if (mAppManager.isEnabled(app))
+                return true;
+            // Enabled modules need us in their own process, to keep their preferences readable
+            if (prefsRedirect && mModuleManager.isModuleEnabled(app))
                 return true;
         }
         return false;
@@ -251,6 +271,7 @@ public final class DreamlandManagerService extends IDreamlandManager.Stub {
                 return;
             }
             mModuleManager.enable(packageName, apkPath, appInfo.nativeLibraryDir);
+            ensureModulePrefsDirs(Collections.singleton(packageName));
         } else {
             mModuleManager.disable(packageName);
         }
@@ -283,6 +304,8 @@ public final class DreamlandManagerService extends IDreamlandManager.Stub {
         mSafeModeEnabled = new File(Dreamland.BASE_DIR, SAFE_MODE_FILENAME).exists();
         mGlobalModeEnabled = new File(Dreamland.BASE_DIR, GLOBAL_MODE_FILENAME).exists();
         mResourcesHookEnabled = new File(Dreamland.BASE_DIR, ENABLE_RESOURCES_FILENAME).exists();
+        loadPrefsRoot();
+        ensureModulePrefsDirs(mModuleManager.getAllEnabled());
     }
 
     @Override public boolean isResourcesHookEnabled() {
@@ -323,6 +346,79 @@ public final class DreamlandManagerService extends IDreamlandManager.Stub {
     @Override public boolean cannotHookSystemServer() throws RemoteException {
         enforceManager("cannotHookSystemServer");
         return cannotHookSystemServer;
+    }
+
+    @Override public String getPrefsRoot() {
+        // Only hooked processes can reach us, so handing out the (random) path is fine
+        return mSafeModeEnabled ? null : mPrefsRoot;
+    }
+
+    private void loadPrefsRoot() {
+        mPrefsRoot = null;
+        if (enabled(LEGACY_XSP_FILENAME)) {
+            Log.i(TAG, "New XSharedPreferences disabled by " + LEGACY_XSP_FILENAME);
+            return;
+        }
+        String root;
+        try {
+            root = IOUtils.readAllString(new File(Dreamland.BASE_DIR, PREFS_ROOT_FILENAME)).trim();
+        } catch (IOException e) {
+            Log.w(TAG, "No module preferences root, new XSharedPreferences disabled: " + e);
+            return;
+        }
+        if (!ModulePrefs.isValidRoot(root)) {
+            Log.e(TAG, "Invalid module preferences root " + root);
+            return;
+        }
+        if (!new File(root).isDirectory()) {
+            Log.e(TAG, "Module preferences root " + root + " does not exist");
+            return;
+        }
+        mPrefsRoot = root;
+    }
+
+    /** Create {@code <root>/prefs[<user>]/<module>} (owned by us; zygote hands it to the module's uid). */
+    private void ensureModulePrefsDirs(Collection<String> modules) {
+        String root = mPrefsRoot;
+        if (root == null || modules.isEmpty()) return;
+        for (int userId : listUsers()) {
+            File userDir = ModulePrefs.userPrefsDir(root, userId);
+            if (!mkdir0711(userDir)) continue;
+            for (String module : modules) {
+                if (ModulePrefs.isValidPackageName(module))
+                    mkdir0711(new File(userDir, module));
+            }
+        }
+    }
+
+    private static List<Integer> listUsers() {
+        List<Integer> users = new ArrayList<>(2);
+        users.add(0);
+        String[] names = new File("/data/user").list();
+        if (names != null) {
+            for (String name : names) {
+                try {
+                    int id = Integer.parseInt(name);
+                    if (id > 0 && !users.contains(id)) users.add(id);
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return users;
+    }
+
+    private static boolean mkdir0711(File dir) {
+        if (dir.isDirectory()) return true;
+        if (!dir.mkdir() && !dir.isDirectory()) {
+            Log.e(TAG, "Failed to create " + dir);
+            return false;
+        }
+        try {
+            Os.chmod(dir.getPath(), 0711);
+        } catch (ErrnoException e) {
+            Log.e(TAG, "Failed to chmod " + dir, e);
+        }
+        return true;
     }
 
     private String[] getPackagesForCallingUid() {

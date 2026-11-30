@@ -21,4 +21,6 @@ interface IDreamlandManager {
     String[] getScopeFor(String module) = 14;
     void setScopeFor(String module, in String[] scope) = 15;
     boolean cannotHookSystemServer() = 16;
+    // New XSharedPreferences: root of the shared module preferences dir, null if unavailable
+    String getPrefsRoot() = 17;
 }

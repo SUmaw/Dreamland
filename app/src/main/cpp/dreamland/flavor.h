@@ -17,6 +17,8 @@ namespace dreamland {
         // Return true if the process should be skipped
         static bool ShouldSkip(bool is_child_zygote, int uid);
 
+        static void PreSpecializeApp(JNIEnv* env, int uid, jstring app_data_dir);
+
         static void PreFork(JNIEnv* env, bool zygote);
         static void PostForkSystemServer(JNIEnv* env);
 

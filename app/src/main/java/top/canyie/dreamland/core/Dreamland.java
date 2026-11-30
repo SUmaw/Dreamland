@@ -92,6 +92,15 @@ public final class Dreamland {
             return; // Don't load xposed modules in manager process.
         }
 
+        // If this is an enabled module's own process, keep its preferences where hooked apps can read them
+        if (isFirstApp && !isSystem) {
+            try {
+                ModulePrefs.onAppProcess(manager, packageName, appInfo);
+            } catch (Throwable e) {
+                Log.e(TAG, "Failed to set up module preferences for " + packageName, e);
+            }
+        }
+
         if (modules == null) {
             try {
                 modules = manager.getEnabledModulesFor(packageName);
@@ -117,6 +126,12 @@ public final class Dreamland {
         } catch (Throwable e) {
             Log.e(TAG, "Start resources hook failed", e);
             Dreamland.disableResourcesHook = true;
+        }
+
+        try {
+            ModulePrefs.ensureLocator(dm);
+        } catch (Throwable e) {
+            Log.e(TAG, "Failed to set up XSharedPreferences locator", e);
         }
 
         Log.i(TAG, "Loading xposed modules for package " + packageName + " process " + processName);

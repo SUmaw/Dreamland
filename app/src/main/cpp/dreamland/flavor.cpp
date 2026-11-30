@@ -46,6 +46,11 @@ bool Flavor::ShouldSkip(bool is_child_zygote, int uid) {
     return false;
 }
 
+void Flavor::PreSpecializeApp(JNIEnv* env, int uid, jstring app_data_dir) {
+    if (UNLIKELY(disabled)) return;
+    Dreamland::PrepareModulePrefsDir(env, uid, app_data_dir);
+}
+
 void Flavor::PreFork(JNIEnv* env, bool zygote) {
     Dreamland::PrepareJava(env, zygote);
 }

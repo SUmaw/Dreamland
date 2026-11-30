@@ -36,9 +36,10 @@ EXPORT int shouldSkipUid(int uid) {
 EXPORT void nativeForkAndSpecializePre(JNIEnv* env, jclass, jint* uid_ptr, jint*,
                                        jintArray*, jint*, jobjectArray*, jint*, jstring*,
                                        jstring*, jintArray*, jintArray*,
-                                       jboolean* is_child_zygote, jstring*, jstring*, jboolean*,
+                                       jboolean* is_child_zygote, jstring*, jstring* app_data_dir, jboolean*,
                                        jobjectArray*) {
     if (skip_ = Flavor::ShouldSkip(*is_child_zygote, *uid_ptr); !skip_) {
+        Flavor::PreSpecializeApp(env, *uid_ptr, app_data_dir ? *app_data_dir : nullptr);
         Flavor::PreFork(env, true);
     }
 }
@@ -70,6 +71,7 @@ static void forkAndSpecializePre(
         jstring *instructionSet, jstring *appDataDir, jboolean *isTopApp, jobjectArray *pkgDataInfoList,
         jobjectArray *whitelistedDataInfoList, jboolean *bindMountAppDataDirs, jboolean *bindMountAppStorageDirs) {
     if (skip_ = Flavor::ShouldSkip(*is_child_zygote, *_uid); !skip_) {
+        Flavor::PreSpecializeApp(env, *_uid, appDataDir ? *appDataDir : nullptr);
         Flavor::PreFork(env, true);
     }
 }
@@ -86,6 +88,7 @@ static void specializeAppProcessPre(
         jboolean *isTopApp, jobjectArray *pkgDataInfoList, jobjectArray *whitelistedDataInfoList,
         jboolean *bindMountAppDataDirs, jboolean *bindMountAppStorageDirs) {
     if (skip_ = Flavor::ShouldSkip(*startChildZygote, *_uid); !skip_) {
+        Flavor::PreSpecializeApp(env, *_uid, appDataDir ? *appDataDir : nullptr);
         Flavor::PreFork(env, false);
     }
 }

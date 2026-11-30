@@ -25,6 +25,7 @@ add_library(riru_dreamland
         dreamland/riru_flavor.cpp
         dreamland/zygisk_flavor.cpp
         dreamland/dreamland.cpp
+        dreamland/module_prefs.cpp
         dreamland/android.cpp
         dreamland/resources_hook.cpp
         dreamland/native_hook.cpp
