@@ -1,0 +1,47 @@
+name: Build Dreamland (new-xsharedprefs)
+
+on:
+  push:
+    branches: [ new-xsharedprefs ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install NDK 25.2 and CMake 3.22.1 (same as upstream)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;25.2.9519653" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Build Magisk zips
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx3072m assembleMagiskDebug assembleMagiskRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dreamland-xsp-${{ github.run_number }}
+          path: |
+            app/build/outputs/magisk/*.zip
+            app/build/outputs/mapping/release/mapping.txt
+
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "xsp-${{ github.run_number }}" app/build/outputs/magisk/*.zip \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Dreamland 2.1-xsp build ${{ github.run_number }}" \
+            --notes "New XSharedPreferences build from ${GITHUB_SHA::7}. Install the release zip from Magisk."
