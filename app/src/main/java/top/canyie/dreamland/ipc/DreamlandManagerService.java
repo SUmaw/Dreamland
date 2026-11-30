@@ -97,6 +97,7 @@ public final class DreamlandManagerService extends IDreamlandManager.Stub {
         mGlobalModeEnabled = enabled(GLOBAL_MODE_FILENAME);
         mResourcesHookEnabled = enabled(ENABLE_RESOURCES_FILENAME);
         mSkipSystemServer = enabled(SKIP_SYSTEM_SERVER);
+        fixStaleModulePaths();
         loadPrefsRoot();
         ensureModulePrefsDirs(mModuleManager.getAllEnabled());
     }
@@ -304,6 +305,8 @@ public final class DreamlandManagerService extends IDreamlandManager.Stub {
         mSafeModeEnabled = new File(Dreamland.BASE_DIR, SAFE_MODE_FILENAME).exists();
         mGlobalModeEnabled = new File(Dreamland.BASE_DIR, GLOBAL_MODE_FILENAME).exists();
         mResourcesHookEnabled = new File(Dreamland.BASE_DIR, ENABLE_RESOURCES_FILENAME).exists();
+        fixStaleModulePaths();
+        clearModuleCache();
         loadPrefsRoot();
         ensureModulePrefsDirs(mModuleManager.getAllEnabled());
     }
@@ -346,6 +349,60 @@ public final class DreamlandManagerService extends IDreamlandManager.Stub {
     @Override public boolean cannotHookSystemServer() throws RemoteException {
         enforceManager("cannotHookSystemServer");
         return cannotHookSystemServer;
+    }
+
+    /**
+     * An update or reinstall moves an app to a new /data/app/<pkg>-<random> dir. If the package
+     * monitor missed that (e.g. it happened while it wasn't registered yet), the stored path is
+     * dead and the module silently fails to load ("ClassLoader referenced unknown path").
+     * Runs before PMS is up, so look the apk up on disk instead.
+     */
+    private void fixStaleModulePaths() {
+        for (java.util.Map.Entry<String, ModuleInfo> entry : mModuleManager.getModules().entrySet()) {
+            String packageName = entry.getKey();
+            ModuleInfo module = entry.getValue();
+            if (module == null || !module.enabled || module.path == null || new File(module.path).exists())
+                continue;
+            File apk = findInstalledModuleApk(packageName);
+            if (apk == null) {
+                Log.w(TAG, "Module " + packageName + " not found at " + module.path + " and no current apk found");
+                continue;
+            }
+            String nativePath = module.nativePath;
+            if (nativePath != null) {
+                // Keep the ABI dir name (arm, arm64, ...)
+                nativePath = new File(new File(apk.getParentFile(), "lib"), new File(nativePath).getName()).getPath();
+            }
+            Log.i(TAG, "Module " + packageName + " moved: " + module.path + " -> " + apk);
+            mModuleManager.updateModulePath(packageName, apk.getPath(), nativePath);
+        }
+    }
+
+    private static File findInstalledModuleApk(String packageName) {
+        if (!ModulePrefs.isValidPackageName(packageName)) return null;
+        String prefix = packageName + "-";
+        File appDir = new File("/data/app");
+        String[] names = appDir.list();
+        if (names == null) return null;
+        for (String name : names) {
+            File candidate = null;
+            if (name.startsWith(prefix)) {
+                candidate = new File(new File(appDir, name), "base.apk");
+            } else if (name.startsWith("~~")) {
+                // Android 11+: /data/app/~~<random>/<pkg>-<random>/base.apk
+                String[] inner = new File(appDir, name).list();
+                if (inner == null) continue;
+                for (String innerName : inner) {
+                    if (innerName.startsWith(prefix)) {
+                        candidate = new File(new File(new File(appDir, name), innerName), "base.apk");
+                        break;
+                    }
+                }
+            }
+            if (candidate != null && candidate.isFile() && ModuleManager.isModuleValid(candidate.getPath()))
+                return candidate;
+        }
+        return null;
     }
 
     @Override public String getPrefsRoot() {
