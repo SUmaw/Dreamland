@@ -99,7 +99,7 @@ afterEvaluate {
         def jarOutputDir = "$tempTemplatePath/"
         def jarOutputPath = "$jarOutputDir/$jarName"
         def nativeDir = "$tempTemplatePath/riru/"
-        def basename = "dreamland-${moduleProp['versionCode']}-${variantLowered}"
+        def basename = "dreamland-${rootProject.ext.versionName}-${variantLowered}"
         def outZip = "$releasePath/${basename}.zip"
 
         def templateTask = tasks.register("copyMagiskTemplate${variantCapped}", Copy) {

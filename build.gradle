@@ -29,7 +29,8 @@ ext {
     minSdkVersion = 21
     targetSdkVersion = 34 // useless for magisk module
     versionCode = 2106
-    versionName = '2.1-xsp'
+    // Distinct per CI build: 2.1-xsp.<run number> (e.g. 2.1-xsp.5), or 2.1-xsp.local for local builds
+    versionName = '2.1-xsp.' + (System.getenv('GITHUB_RUN_NUMBER') ?: 'local')
     riruApiVersion = 5 // For Riru v21
     riruNewApiVersion = 25 // For Riru v22+
 }
