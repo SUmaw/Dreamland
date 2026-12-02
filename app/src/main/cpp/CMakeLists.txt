@@ -30,7 +30,8 @@ add_library(riru_dreamland
         dreamland/resources_hook.cpp
         dreamland/native_hook.cpp
         dreamland/binder.cpp
-        dreamland/dex_loader.cpp)
+        dreamland/dex_loader.cpp
+        dreamland/pine_args_fix.cpp)
 
 find_library(log-lib log)
 find_package(cxx REQUIRED CONFIG)

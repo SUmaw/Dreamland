@@ -21,6 +21,7 @@
 #include "../utils/well_known_classes.h"
 #include "../utils/jni_helper.h"
 #include "../pine.h"
+#include "pine_args_fix.h"
 using namespace dreamland;
 
 Dreamland* Dreamland::instance = nullptr;
@@ -163,6 +164,10 @@ bool Dreamland::RegisterNatives(JNIEnv* env, jclass main_class, jobject class_lo
         if (UNLIKELY(!(register_Pine(env, pine_class.Get()) &&
                        register_Ruler(env, ruler_class.Get())))) {
             LOGE("Failed to register native methods.");
+            return false;
+        }
+        if (UNLIKELY(!register_PineArgsFix(env, pine_class.Get()))) {
+            LOGE("Failed to register fixed Pine.getArgsArm64.");
             return false;
         }
     }
