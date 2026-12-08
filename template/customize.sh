@@ -101,6 +101,23 @@ ui_print "- $ALERT_EXTRACT_MODULE_FILES"
 unzip -o "$ZIPFILE" module.prop uninstall.sh post-fs-data.sh service.sh sepolicy.rule system.prop -d "$MODPATH" >&2 || abort "! $ERR_EXTRACT_MODULE_FILES $?"
 unzip -o "$ZIPFILE" 'dreamland.jar' 'riru/*' -d "$MODPATH" >&2 || abort "! $ERR_EXTRACT_SYSTEM_FOLDER $?"
 
+# Android 5.x: system.prop sets dalvik.vm.dex2oat-flags=--inline-max-code-units=0, an option
+# dex2oat only has since 6.0. Lollipop's dex2oat exits on any option it does not know, and both
+# installd and the runtime pass dalvik.vm.dex2oat-flags to every dex2oat run, so every app
+# install and update would fail. Lollipop's Quick compiler only inlines "special" methods
+# (empty, getters/setters, argument or constant returns) in its SpecialMethodInliner pass, so
+# disabling that pass keeps hooked methods from being inlined, as the original flag does on 6.0+.
+# If this dex2oat has no --disable-passes option, leave the property out entirely.
+if [ "$API" -lt 23 ]; then
+  if grep -q -e "--disable-passes=" /system/bin/dex2oat 2>/dev/null; then
+    ui_print "- $ALERT_L_DEX2OAT_FLAGS"
+    echo "dalvik.vm.dex2oat-flags=--disable-passes=SpecialMethodInliner" > "$MODPATH/system.prop"
+  else
+    ui_print "- $ALERT_L_NO_DEX2OAT_FLAGS"
+    rm -f "$MODPATH/system.prop"
+  fi
+fi
+
 # Remove broken file created by broken builds
 [ -f "$DREAMLAND_PATH" ] && rm "$DREAMLAND_PATH"
 

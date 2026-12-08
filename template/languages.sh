@@ -40,6 +40,8 @@ if [ "$SIMPLIFIED_CHINESE" = "true" ]; then
   ERR_PREPARE_LOCAL_DIR="无法创建配置目录："
 
   WARN_OLD_ANDROID_API="未测试，可能不支持的 Android API "
+  ALERT_L_DEX2OAT_FLAGS="Android 5.x：使用 --disable-passes=SpecialMethodInliner 代替 --inline-max-code-units（仅 6.0+ 支持）"
+  ALERT_L_NO_DEX2OAT_FLAGS="Android 5.x：dex2oat 不支持禁用内联，跳过 system.prop"
   WARN_OLD_MANAGER_1="您安装了已弃用的旧版管理器"
   WARN_OLD_MANAGER_2="它与您正在安装的梦境框架不兼容"
   WARN_MANAGER_NOT_INSTALLED_1="梦境管理器未安装"
@@ -80,6 +82,8 @@ else
   ERR_PREPARE_LOCAL_DIR="Can't create the local directory:"
 
   WARN_OLD_ANDROID_API="Dreamland framework is not completely tested with your Android API "
+  ALERT_L_DEX2OAT_FLAGS="Android 5.x: using --disable-passes=SpecialMethodInliner instead of --inline-max-code-units (6.0+ only)"
+  ALERT_L_NO_DEX2OAT_FLAGS="Android 5.x: this dex2oat cannot disable inlining, skipping system.prop"
   WARN_OLD_MANAGER_1="Detected deprecated dreamland manager"
   WARN_OLD_MANAGER_2="It is not compatible with current framework version"
   WARN_MANAGER_NOT_INSTALLED_1="Dreamland Manager not found"
