@@ -108,8 +108,11 @@ unzip -o "$ZIPFILE" 'dreamland.jar' 'riru/*' -d "$MODPATH" >&2 || abort "! $ERR_
 # (empty, getters/setters, argument or constant returns) in its SpecialMethodInliner pass, so
 # disabling that pass keeps hooked methods from being inlined, as the original flag does on 6.0+.
 # If this dex2oat has no --disable-passes option, leave the property out entirely.
+# (grep cannot search the binary directly: it matches each line as a C string, so text after a
+# NUL byte is invisible. tr turns every byte outside [a-z=-] into a newline first.)
 if [ "$API" -lt 23 ]; then
-  if grep -q -e "--disable-passes=" /system/bin/dex2oat 2>/dev/null; then
+  if [ -f /system/bin/dex2oat ] &&
+     tr -c 'a-z=-' '\n' < /system/bin/dex2oat | grep -qx -e "--disable-passes="; then
     ui_print "- $ALERT_L_DEX2OAT_FLAGS"
     echo "dalvik.vm.dex2oat-flags=--disable-passes=SpecialMethodInliner" > "$MODPATH/system.prop"
   else
